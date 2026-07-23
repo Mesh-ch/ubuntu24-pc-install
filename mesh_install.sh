@@ -5,11 +5,14 @@ set -euo pipefail
 #
 # Features:
 # - Base tooling
+# - iptables-persistent
 # - Docker (official repo)
 # - Bun
 # - uv
 # - Google Chrome
 # - VS Code
+# - TeamViewer
+# - Tailscale
 # - Optional ROS 2 Jazzy install (default: enabled)
 #
 # Usage:
@@ -171,6 +174,7 @@ BASE_PACKAGES=(
   lsb-release
   software-properties-common
   apt-transport-https
+  iptables-persistent
 )
 
 MINIMAL_PACKAGES=(
@@ -185,6 +189,7 @@ MINIMAL_PACKAGES=(
   gnupg
   software-properties-common
   apt-transport-https
+  iptables-persistent
 )
 
 # --- system update ---
@@ -195,6 +200,10 @@ log "Upgrading installed packages"
 apt-get upgrade -y
 
 # --- base packages ---
+log "Preconfiguring iptables-persistent for non-interactive install"
+echo "iptables-persistent iptables-persistent/autosave_v4 boolean true" | debconf-set-selections
+echo "iptables-persistent iptables-persistent/autosave_v6 boolean true" | debconf-set-selections
+
 if [[ "${PROFILE}" == "minimal" ]]; then
   log "Installing minimal base packages"
   apt_install "${MINIMAL_PACKAGES[@]}"
@@ -251,6 +260,27 @@ TMP_VSCODE_DEB="/tmp/code_latest_amd64.deb"
 wget -O "${TMP_VSCODE_DEB}" "https://code.visualstudio.com/sha/download?build=stable&os=linux-deb-x64"
 apt-get install -y "${TMP_VSCODE_DEB}"
 rm -f "${TMP_VSCODE_DEB}"
+
+# --- teamviewer ---
+log "Installing TeamViewer"
+TMP_TEAMVIEWER_DEB="/tmp/teamviewer_amd64.deb"
+wget -O "${TMP_TEAMVIEWER_DEB}" https://download.teamviewer.com/download/linux/teamviewer_amd64.deb
+apt-get install -y "${TMP_TEAMVIEWER_DEB}"
+rm -f "${TMP_TEAMVIEWER_DEB}"
+
+# --- tailscale ---
+log "Installing Tailscale"
+install -m 0755 -d /usr/share/keyrings
+curl -fsSL "https://pkgs.tailscale.com/stable/ubuntu/${CODENAME}.noarmor.gpg" \
+  -o /usr/share/keyrings/tailscale-archive-keyring.gpg
+curl -fsSL "https://pkgs.tailscale.com/stable/ubuntu/${CODENAME}.tailscale-keyring.list" \
+  -o /etc/apt/sources.list.d/tailscale.list
+
+apt-get update
+apt_install tailscale
+
+systemctl enable tailscaled
+systemctl start tailscaled
 
 # --- bun ---
 log "Installing Bun"
@@ -315,6 +345,9 @@ htop --version || true
 tmux -V || true
 code --version || true
 google-chrome --version || true
+dpkg-query -W -f='iptables-persistent ${Version}\n' iptables-persistent || true
+teamviewer --version || dpkg-query -W -f='teamviewer ${Version}\n' teamviewer || true
+tailscale version || true
 ssh -V || true
 
 sudo -u "${USERNAME}" bash -lc 'export PATH="$HOME/.bun/bin:$HOME/.local/bin:$PATH"; bun --version || true'
